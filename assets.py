@@ -1,10 +1,19 @@
 from imports import pygame, Image, os, time, sin, cos, radians, log2, ceil, degrees, atan2, pi, mean
 
+
+from pathlib import Path
+import sys
+
+def resource_path(relative_path):
+    base_path = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
+    return base_path / relative_path
+
+
 WIDTH, HEIGHT = 1920, 1080
 
 
 BASE = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz`¬!\"£$%^&*()-=_+[]#;',./\\{}~:@<>?|"
-
+SHAPE_BASE = 4
 
 PADDING = [100, 200, 200, 100]
 
@@ -18,14 +27,14 @@ hudPadding = [10, 20]
 bestTurnSpeed = 8
 squeelSpeed = 9
 screechTurnTimme = 0.7
-turnAcceleration = 0.25
-turnCentering = 0.5
+turnAcceleration = 0.1
+turnCentering = 20
+minTurnSpeed = 0.05
 
 def create_sfx(fileNames):
     sfxItems = {}
     for file in fileNames:
-        sfxItems[file] = pygame.mixer.Sound(os.path.join("audio", "sfx", "screech" + ".mp3"))
-        # sfxItems[file] = pygame.mixer.Sound(os.path.join("audio", "sfx", file + ".mp3"))
+        sfxItems[file] = pygame.mixer.Sound(str(resource_path("assets/audio/sfx/screech.mp3")))
     return sfxItems
 
 class Cursor:
@@ -37,9 +46,9 @@ class Cursor:
         self.colorOne = (255, 255, 0)
         self.colorTwo = (255, 100, 0)
         self.colorThree = (255, 255, 255)
-        self.imageFile = os.path.join("Textures", "car", "RGBBlackCar.png")
+        self.imageFile = str(resource_path("assets/Textures/car/RGBBlackCar.png"))
         self.texture = pygame.transform.scale(
-            pygame.image.load(os.path.join("Textures", "car", "CarTexture.png")).convert_alpha(),
+            pygame.image.load(resource_path(str(("assets/Textures/car/CarTexture.png")))).convert_alpha(),
             (self.size, self.size))
         self.change_colors()
         self.angle = 0
@@ -269,48 +278,67 @@ class Track:
         self.shape = [[0 for _ in range(self.dimensions[0])] for _ in range(self.dimensions[1])]
         self.states = [[16 for _ in range(self.dimensions[0])] for _ in range(self.dimensions[1])]
         self.tiles = [pygame.transform.scale(
-            pygame.image.load(os.path.join("Textures", "Track", str(i) + ".png")), (self.tileSize, self.tileSize)) for i in reversed(range(16))]
+            pygame.image.load(str(resource_path("assets/Textures/Track/" + str(i) + ".png"))), (self.tileSize, self.tileSize)) for i in reversed(range(16))]
         self.car = Car(self.tileSize // 2, self)
-    
-    def import_shape(self, endoceString):
+    def import_shape(self, encodeString):
         number = 0
 
-        for char in endoceString:
+        for char in encodeString.strip():
+            if char not in BASE:
+                raise ValueError(f"Invalid character in track data: {char!r}")
+
             number = number * len(BASE) + BASE.index(char)
 
-        binary = bin(number)[2:]
+        total_digits = self.dimensions[0] * self.dimensions[1]
+        values = []
 
-        total_bits = len(self.shape) * len(self.shape[0])
-        binary = binary.zfill(total_bits)
+        while number:
+            number, remainder = divmod(number, SHAPE_BASE)
+            values.append(remainder)
+
+        values.reverse()
+
+        if len(values) > total_digits:
+            raise ValueError("Track data contains too many values")
+
+        values = [0] * (total_digits - len(values)) + values
 
         index = 0
 
-        for y in range(len(self.shape)):
-            for x in range(len(self.shape[y])):
-                self.shape[y][x] = int(binary[index])
+        for y in range(self.dimensions[1]):
+            for x in range(self.dimensions[0]):
+                self.shape[y][x] = values[index]
                 index += 1
 
         self.update_states()
 
+
     def export_shape(self):
-        binary = ''.join(
-            str(value)
-            for row in self.shape
-            for value in row
+        total_digits = self.dimensions[0] * self.dimensions[1]
+
+        number = 0
+
+        for row in self.shape:
+            for value in row:
+                if not 0 <= value < SHAPE_BASE:
+                    raise ValueError(
+                        f"Shape value {value} is invalid for base {SHAPE_BASE}"
+                    )
+
+                number = number * SHAPE_BASE + value
+
+        # Number of BASE characters needed to represent all SHAPE_BASE digits
+        length = ceil(
+            total_digits * log2(SHAPE_BASE) / log2(len(BASE))
         )
 
-        number = int(binary, 2)
-
-        if number == 0:
-            return '0'.zfill(ceil((self.dimensions[0] * self.dimensions[1]) / log2(len(BASE))))
-
-        endoceString = ''
+        encodeString = ""
 
         while number:
             number, remainder = divmod(number, len(BASE))
-            endoceString = BASE[remainder] + endoceString
+            encodeString = BASE[remainder] + encodeString
 
-        return endoceString.zfill(ceil((self.dimensions[0] * self.dimensions[1]) / log2(len(BASE))))
+        return encodeString.zfill(length)
         
     def update_shape(self, pos):
         index = [
@@ -391,9 +419,9 @@ class Car:
         self.colorOne = (255, 255, 0)
         self.colorTwo = (0, 255, 255)
         self.colorThree = (255, 0, 255)
-        self.imageFile = os.path.join("Textures", "car", "RGBBlackCar.png")
+        self.imageFile = str(resource_path("assets/Textures/car/RGBBlackCar.png"))
         self.texture = pygame.transform.scale(
-            pygame.image.load(os.path.join("Textures", "car", "CarTexture.png")).convert_alpha(),
+            pygame.image.load(str(resource_path("assets/Textures/car/CarTexture.png"))).convert_alpha(),
             (self.size, self.size))
         self.change_colors()
         self.turnTime = time.time()
@@ -404,13 +432,13 @@ class Car:
         self.pivots = [pygame.Vector2(self.image.get_width() / 2, 0.2 * self.image.get_height()), pygame.Vector2(self.image.get_height() / 2)]
         self.pivotNum = 0
         
-        self.sfx = ["screech", "engine", "honk"]
+        self.sfx = ["screech/engine/honk"]
         self.loopSfx = ["engine"]
         self.sounds = create_sfx(self.sfx)
         self.playing = {sfx: 0 for sfx in self.sfx}
         
         self.screechTime = 0
-        
+        self.lastTurnUpdate = time.time()
         self.turnSpeed = 0
 
     def change_colors(self):
@@ -573,19 +601,65 @@ class Car:
         x = (speed - bestTurnSpeed) / (moveSpeed - bestTurnSpeed)
         maxTurnSpeed = turnSpeed - (turnSpeed - endTurn) * x ** 4
         return maxTurnSpeed
-    
-    def calculate_turning(self):
-        turningTime = time.time() - self.turnTime
-        maxTurnSpeed = self.get_max_turn(self.movement[0])
-        if self.movementKeys[1] != 0:
-            print(min(turningTime / turnAcceleration, 1))
-            self.turnSpeed += self.movementKeys[1] * min(turningTime / turnAcceleration, 1) * maxTurnSpeed
-            self.turnSpeed = max(min(self.turnSpeed, maxTurnSpeed), -maxTurnSpeed)
-        elif self.turnSpeed >= 0:
-            self.turnSpeed -= turnCentering * self.turnSpeed
-        elif self.turnSpeed <= 0:
-            self.turnSpeed += turnCentering * self.turnSpeed
 
+
+    def calculate_turning(self):
+        currentTime = time.time()
+        dt = currentTime - self.lastTurnUpdate
+        self.lastTurnUpdate = currentTime
+
+        speed = self.movement[0]
+
+        # No turning at very low speeds
+        if abs(speed) < minTurnSpeed:
+            self.turnSpeed = 0
+            return
+
+        maxTurnSpeed = self.get_max_turn(speed)
+
+        # Prevent extremely small turn values
+        if abs(maxTurnSpeed) < minTurnSpeed:
+            self.turnSpeed = 0
+            return
+
+        # Steering direction is reversed when travelling backwards
+        movementDirection = 1 if speed > 0 else -1
+
+        if self.movementKeys[1] != 0:
+            targetTurnSpeed = (
+                self.movementKeys[1]
+                * movementDirection
+                * maxTurnSpeed
+            )
+
+            # Reach maximum steering in turnAcceleration seconds
+            change = maxTurnSpeed * dt / turnAcceleration
+
+            if self.turnSpeed < targetTurnSpeed:
+                self.turnSpeed = min(
+                    self.turnSpeed + change,
+                    targetTurnSpeed
+                )
+            elif self.turnSpeed > targetTurnSpeed:
+                self.turnSpeed = max(
+                    self.turnSpeed - change,
+                    targetTurnSpeed
+                )
+
+        else:
+            # Return steering towards centre
+            change = turnCentering * dt
+
+            if self.turnSpeed > 0:
+                self.turnSpeed = max(0, self.turnSpeed - change)
+            elif self.turnSpeed < 0:
+                self.turnSpeed = min(0, self.turnSpeed + change)
+
+        # Snap tiny values to zero
+        if abs(self.turnSpeed) < minTurnSpeed:
+            self.turnSpeed = 0
+        
+        
     def calculate_movement(self):
         
         angle = radians(self.angle)
